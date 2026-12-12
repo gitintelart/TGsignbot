@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
-from telegram import Update
+from telegram import LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
@@ -160,7 +160,7 @@ async def repost_forward_with_footer(post, footer: str, separator: str, context)
                 chat_id=post.chat_id,
                 text=new_body,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
+                link_preview_options=LinkPreviewOptions(is_disabled=False),
             )
         else:
             # Sticker, poll, voice note... nothing to attach a footer to.
@@ -231,7 +231,7 @@ async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             await post.edit_text(
                 new_text,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
+                link_preview_options=LinkPreviewOptions(is_disabled=False),
             )
             log.info("Footer added to text post %s in chat %s", post.message_id, post.chat_id)
 

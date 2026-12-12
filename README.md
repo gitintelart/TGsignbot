@@ -499,6 +499,8 @@ into a normal post the bot can edit.
 
 - The bot listens only to **new channel posts** and edits them in place. Edits made
   afterwards are ignored, so it never loops or double-appends.
+- Automatic link previews remain enabled when the bot appends a footer to text posts
+  and when it reposts forwarded text as a copy.
 - If a post already ends with the exact footer, it's skipped.
 - Telegram limits: 4096 chars for text, **1024 for captions**. If adding the footer
   would exceed the limit the post is left untouched and a warning is logged.
