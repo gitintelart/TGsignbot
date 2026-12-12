@@ -73,14 +73,17 @@ if [ ! -x "$PYTHON_BIN" ]; then
         || die "Could not create venv. Try: sudo apt install -y python3-venv"
     sudo -u "$RUN_USER" "$PYTHON_BIN" -m pip install --quiet -r "$PROJECT_DIR/requirements.txt"
 fi
-"$PYTHON_BIN" -c "import telegram" 2>/dev/null \
-    || die "python-telegram-bot missing. Run: $PYTHON_BIN -m pip install -r requirements.txt"
+"$PYTHON_BIN" -c 'import re; from importlib.metadata import version; m=re.match(r"^(\d+)\.(\d+)", version("python-telegram-bot")); assert m and (21,6) <= tuple(map(int,m.groups())) < (22,0)' 2>/dev/null \
+    || die "python-telegram-bot >=21.6,<22 missing. Run: $PYTHON_BIN -m pip install -r requirements.txt"
 
 # systemd's EnvironmentFile is NOT a shell: it cannot handle 'export' or quotes
 # spanning lines. Warn about the common mistakes.
 if grep -qE '^\s*export ' "$ENV_FILE"; then
     die "$ENV_FILE contains 'export' lines. systemd can't parse those — write plain KEY=value."
 fi
+# The service runs as RUN_USER, so make its config readable only by that account.
+chown "$RUN_USER:$RUN_GROUP" "$ENV_FILE"
+chmod 600 "$ENV_FILE"
 
 info "Project   : $PROJECT_DIR"
 info "Config    : $ENV_FILE"
@@ -97,6 +100,9 @@ Documentation=file://$PROJECT_DIR/README.md
 # Don't start until the network is actually usable
 After=network-online.target
 Wants=network-online.target
+# Stop retrying after repeated failures instead of restarting forever.
+StartLimitBurst=5
+StartLimitIntervalSec=60
 
 [Service]
 Type=simple
@@ -113,10 +119,6 @@ ExecStart=$PYTHON_BIN $PROJECT_DIR/bot.py
 # Restart on any exit (crash, network drop, Telegram hiccup)
 Restart=always
 RestartSec=5
-# If it crash-loops more than 5 times in 60s, give up (prevents log spam)
-StartLimitBurst=5
-StartLimitIntervalSec=60
-
 # Send stdout/stderr to the journal
 StandardOutput=journal
 StandardError=journal
@@ -125,9 +127,9 @@ SyslogIdentifier=$SERVICE_NAME
 # --- Light hardening: the bot only needs to read its folder and reach the net.
 NoNewPrivileges=true
 PrivateTmp=true
-ProtectSystem=full
-ProtectHome=read-only
-# ...but it must WRITE state.json in its own directory:
+ProtectSystem=strict
+# The bot stores state.json in PROJECT_DIR, which may live under the user's home.
+# Keep the rest of the filesystem read-only, but allow writes in the project folder:
 ReadWritePaths=$PROJECT_DIR
 
 [Install]

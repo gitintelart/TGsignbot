@@ -51,7 +51,7 @@ VENV_PY=".venv/bin/python"
 [ -x "$VENV_PY" ] || die "Virtualenv looks broken. Delete the .venv folder and re-run ./run.sh"
 
 # --- 3. Install / update dependencies --------------------------------------- #
-if ! "$VENV_PY" -c "import telegram" >/dev/null 2>&1; then
+if ! "$VENV_PY" -c 'import re; from importlib.metadata import version; m=re.match(r"^(\d+)\.(\d+)", version("python-telegram-bot")); assert m and (21,6) <= tuple(map(int,m.groups())) < (22,0)' >/dev/null 2>&1; then
     info "Installing dependencies ..."
     "$VENV_PY" -m pip install --quiet --upgrade pip
     "$VENV_PY" -m pip install --quiet -r requirements.txt
@@ -83,6 +83,7 @@ if [ -z "$ENV_FILE" ]; then
             die "Pick one explicitly:  ENV_FILE=${candidates[0]} ./run.sh"
         elif [ -f .env.example ]; then
             cp .env.example .env
+            chmod 600 .env
             ENV_FILE=".env"
             echo "${YELLOW}Created .env from the template.${RESET}"
             die "Now edit .env and put your BOT_TOKEN (and OWNER_ID) in it, then re-run ./run.sh"
