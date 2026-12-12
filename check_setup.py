@@ -71,7 +71,7 @@ async def main() -> int:
     raw_owner = os.environ.get("OWNER_ID", "").strip()
     if raw_owner in ("", "0"):
         warn(
-            "OWNER_ID is not set — ANYONE who finds your bot can change the footer.",
+            "OWNER_ID is not set — owner-only commands are disabled until configured.",
             "Send /id to the bot, then put that number in .env and re-run this check.",
         )
     elif not raw_owner.isdigit():

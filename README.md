@@ -175,7 +175,8 @@ channel's ID). Only this user is allowed to change the footer; everyone else is
 ignored. Two ways to get it:
 
 - **Using this bot:** temporarily leave `OWNER_ID=0`, start the bot (step 4), open a
-  private chat with it and send `/id`. It replies with `Your user ID: 123456789`.
+  private chat with it and send `/id`. Owner-only commands stay disabled while the
+  ID is `0`, but `/id` remains available. It replies with `Your user ID: 123456789`.
   Stop the bot (Ctrl+C), put that number in `.env`, start it again.
 - **Or:** message [@userinfobot](https://t.me/userinfobot) — it replies with your ID.
 
@@ -191,17 +192,17 @@ Formatting rules for `.env` (it's parsed by the shell, so it's picky):
 | Variable | Required | Effect |
 |---|---|---|
 | `BOT_TOKEN` | yes | Authenticates the bot. Without it the bot exits immediately with a clear error. |
-| `OWNER_ID` | strongly recommended | Locks the commands to you. If left at `0`, **anyone** who finds the bot can change your channel's footer — the bot logs a warning at startup. |
+| `OWNER_ID` | strongly recommended | Locks commands to you. If left at `0`, owner-only commands are disabled; `/id` remains available so you can find your ID. |
 
 ### 3.4 Keep it secret
 
 Anyone with the token controls your bot. Don't commit `.env` to git and don't paste
-it in chats. Restrict it locally, and if it ever leaks use BotFather's `/revoke`:
+it in chats. This repository's `.gitignore` already excludes `.env`, custom `*.env`
+files, `state.json`, and the virtual environment. Restrict the config file locally,
+and if the token ever leaks use BotFather's `/revoke`:
 
 ```bash
 chmod 600 .env
-echo ".env" >> .gitignore
-echo "state.json" >> .gitignore
 ```
 
 ### 3.5 Verify before running
@@ -250,7 +251,7 @@ How to read the result:
 |---|---|---|
 | `token length: 0` | The file didn't load, or the line is misspelled | Are you in the right folder? Is the file named exactly `.env`? Is the key spelled `BOT_TOKEN`? |
 | `token length: 48` but with quotes visible elsewhere | You wrapped the value in `"` | Remove quotes — `BOT_TOKEN=123:ABC` |
-| `owner: 0` or empty | `OWNER_ID` unset | The bot will accept commands from *anyone* — set it |
+| `owner: 0` or empty | `OWNER_ID` unset | Owner-only commands are disabled until you set your numeric user ID |
 | `owner: @yourname` | You used the username | Must be the **numeric** ID |
 | `-bash: .env: No such file` | You only have `.env.example` | `cp .env.example .env` |
 
@@ -487,7 +488,8 @@ Trade-offs of `copy`:
 
 The bot also needs *Delete messages* rights in the channel for `copy` mode; without
 it you'll get the footer copy *and* the original forward side by side, and a warning
-in the log.
+in the log. Forwarded albums are left untouched even in `copy` mode because this
+bot cannot repost an album atomically; individual items would otherwise be split apart.
 
 **Tip:** if you want both the attribution and the footer, use Telegram's own
 *"Copy link"* → paste, or forward with *"Hide sender name"*, which turns the post
@@ -497,6 +499,8 @@ into a normal post the bot can edit.
 
 - The bot listens only to **new channel posts** and edits them in place. Edits made
   afterwards are ignored, so it never loops or double-appends.
+- Automatic link previews remain enabled when the bot appends a footer to text posts
+  and when it reposts forwarded text as a copy.
 - If a post already ends with the exact footer, it's skipped.
 - Telegram limits: 4096 chars for text, **1024 for captions**. If adding the footer
   would exceed the limit the post is left untouched and a warning is logged.

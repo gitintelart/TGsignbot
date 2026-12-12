@@ -1,0 +1,9 @@
+# Bot credentials and per-install configuration
+.env
+*.env
+
+# Runtime state and Python environment/cache
+state.json
+.venv/
+__pycache__/
+*.py[cod]

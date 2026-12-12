@@ -22,7 +22,7 @@ import os
 from pathlib import Path
 from typing import Any, Dict
 
-from telegram import Update
+from telegram import LinkPreviewOptions, Update
 from telegram.constants import ParseMode
 from telegram.error import BadRequest
 from telegram.ext import (
@@ -41,7 +41,11 @@ BASE_DIR = Path(__file__).resolve().parent
 STATE_FILE = BASE_DIR / "state.json"
 
 BOT_TOKEN = os.environ.get("BOT_TOKEN", "").strip()
-OWNER_ID = int(os.environ.get("OWNER_ID", "0") or 0)
+OWNER_ID_RAW = os.environ.get("OWNER_ID", "").strip()
+try:
+    OWNER_ID = int(OWNER_ID_RAW or "0")
+except ValueError:
+    OWNER_ID = -1
 
 # Telegram hard limits
 MAX_TEXT_LEN = 4096
@@ -74,8 +78,10 @@ def load_state() -> Dict[str, Any]:
     if STATE_FILE.exists():
         try:
             data = json.loads(STATE_FILE.read_text(encoding="utf-8"))
+            if not isinstance(data, dict):
+                raise ValueError("state file must contain a JSON object")
             return {**DEFAULT_STATE, **data}
-        except (json.JSONDecodeError, OSError) as exc:
+        except (json.JSONDecodeError, OSError, ValueError) as exc:
             log.warning("Could not read state file (%s); using defaults.", exc)
     return dict(DEFAULT_STATE)
 
@@ -94,11 +100,9 @@ STATE: Dict[str, Any] = load_state()
 # --------------------------------------------------------------------------- #
 
 def is_owner(update: Update) -> bool:
-    """Owner check. If OWNER_ID is 0 the bot is unlocked (not recommended)."""
-    if OWNER_ID == 0:
-        return True
+    """Fail closed: owner-only commands are disabled until OWNER_ID is configured."""
     user = update.effective_user
-    return user is not None and user.id == OWNER_ID
+    return OWNER_ID != 0 and user is not None and user.id == OWNER_ID
 
 
 def already_has_footer(body_html: str, footer_html: str) -> bool:
@@ -156,7 +160,7 @@ async def repost_forward_with_footer(post, footer: str, separator: str, context)
                 chat_id=post.chat_id,
                 text=new_body,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
+                link_preview_options=LinkPreviewOptions(is_disabled=False),
             )
         else:
             # Sticker, poll, voice note... nothing to attach a footer to.
@@ -208,6 +212,13 @@ async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
                 post.message_id,
             )
             return
+        if post.media_group_id:
+            log.warning(
+                "Forwarded album item %s was left untouched; albums cannot be "
+                "reposted atomically with this bot.",
+                post.message_id,
+            )
+            return
         await repost_forward_with_footer(post, footer, separator, context)
         return
 
@@ -220,13 +231,18 @@ async def on_channel_post(update: Update, context: ContextTypes.DEFAULT_TYPE) ->
             await post.edit_text(
                 new_text,
                 parse_mode=ParseMode.HTML,
-                disable_web_page_preview=True,
+                link_preview_options=LinkPreviewOptions(is_disabled=False),
             )
             log.info("Footer added to text post %s in chat %s", post.message_id, post.chat_id)
 
         # ---- Media post (photo, video, document, audio, animation, ...) --- #
         elif post.effective_attachment is not None:
             current = post.caption_html or ""
+            # Telegram delivers each album item as a separate channel post. Only
+            # the member that already has a caption should receive the footer;
+            # otherwise every item would become a separately captioned message.
+            if post.media_group_id and not current:
+                return
             new_caption = build_new_text(current, footer, separator, MAX_CAPTION_LEN)
             if new_caption is None:
                 return
@@ -436,8 +452,10 @@ def main() -> None:
             "BOT_TOKEN is not set. Copy .env.example to .env, fill it in, "
             "and run with:  set -a && source .env && set +a && python bot.py"
         )
+    if OWNER_ID < 0:
+        raise SystemExit("OWNER_ID must be a positive numeric Telegram user ID.")
     if OWNER_ID == 0:
-        log.warning("OWNER_ID is not set — anyone who finds the bot can change the footer!")
+        log.warning("OWNER_ID is not set — owner-only commands are disabled until it is configured.")
 
     app = Application.builder().token(BOT_TOKEN).build()
 
@@ -458,7 +476,8 @@ def main() -> None:
     app.add_error_handler(on_error)
 
     log.info("Bot started. Press Ctrl+C to stop.")
-    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=True)
+    # Process queued channel posts after a restart instead of silently discarding them.
+    app.run_polling(allowed_updates=Update.ALL_TYPES, drop_pending_updates=False)
 
 
 if __name__ == "__main__":
